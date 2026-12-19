@@ -115,14 +115,14 @@ provider = "Dwellir"
 
 [[endpoints]]
 url = "wss://rpc-polkadot.helixstreet.io"
-tenders = ["4","5"]
+tenders = ["4","5","6"]
 network = "polkadot"
 zone = "eu-central"
 provider = "Helixstreet"
 
 [[endpoints]]
 url = "wss://rpc-people-polkadot.helixstreet.io"
-tenders = ["5"]
+tenders = ["5","6"]
 network = "polkadot-people"
 zone = "eu-central"
 provider = "Helixstreet"
@@ -143,7 +143,7 @@ provider = "Helixstreet"
 
 [[endpoints]]
 url = "wss://rpc-asset-hub-polkadot.helixstreet.io"
-tenders = ["5"]
+tenders = ["5","6"]
 network = "polkadot-assethub"
 zone = "eu-central"
 provider = "Helixstreet"
@@ -250,6 +250,13 @@ provider = "stakeworld"
 url = "wss://rpc-kusama.helixstreet.io"
 tenders = ["4","5"]
 network = "kusama"
+zone = "eu-central"
+provider = "Helixstreet"
+
+[[endpoints]]
+url = "wss://rpc-people-kusama.helixstreet.io"
+tenders = ["6"]
+network = "kusama-people"
 zone = "eu-central"
 provider = "Helixstreet"
 
