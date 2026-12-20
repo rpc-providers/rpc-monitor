@@ -472,34 +472,34 @@ provider = "GlobalStake"
 [[endpoints]]
 url = "wss://rpc-coretime-polkadot.luckyfriday.io"
 tenders = ["6"]
-network = "coretime-polkadot"
+network = "polkadot-coretime"
 zone = "us-east"
 provider = "GlobalStake"
 
 [[endpoints]]
 url = "wss://rpc-collectives-polkadot.luckyfriday.io"
 tenders = ["6"]
-network = "collectives_polkadot"
+network = "polkadot-collectives"
 zone = "us-east"
 provider = "GlobalStake"
 
 [[endpoints]]
 url = "wss://rpc-people-polkadot.luckyfriday.io"
 tenders = ["6"]
-network = "people-polkadot"
+network = "polkadot-people"
 zone = "us-east"
 provider = "GlobalStake"
 
 [[endpoints]]
 url = "wss://rpc-coretime-kusama.luckyfriday.io"
 tenders = ["6"]
-network = "coretime-kusama"
+network = "kusama-coretime"
 zone = "us-east"
 provider = "GlobalStake"
 
 [[endpoints]]
 url = "wss://rpc-encointer-kusama.luckyfriday.io"
 tenders = ["6"]
-network = "encointer-kusama"
+network = "kusama-encointer"
 zone = "us-east"
 provider = "GlobalStake"
