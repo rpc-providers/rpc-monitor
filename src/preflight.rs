@@ -48,7 +48,7 @@ pub(super) fn validate(path: &Path, config: &Config) -> Result<()> {
     for (name, keys) in [
         (
             "endpoints",
-            &["url", "network", "zone", "provider", "tenders"][..],
+            &["url", "network", "zone", "provider", "tenders", "flavor"][..],
         ),
         ("tenders", &["id", "start", "end"][..]),
     ] {
@@ -70,7 +70,7 @@ pub(super) fn validate(path: &Path, config: &Config) -> Result<()> {
         bail!("timeouts must be greater than zero");
     }
     for endpoint in &config.endpoints {
-        endpoint_url(&endpoint.url)?;
+        endpoint_url(&endpoint.url, endpoint.flavor)?;
         if endpoint
             .provider
             .as_deref()
@@ -92,16 +92,26 @@ fn known_keys(value: &toml::Value, allowed: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn endpoint_url(value: &str) -> Result<reqwest::Url> {
+fn endpoint_url(value: &str, flavor: EndpointFlavor) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(value).context("invalid endpoint URL")?;
-    if !matches!(url.scheme(), "ws" | "wss")
+    let valid_scheme = match flavor {
+        EndpointFlavor::Substrate => matches!(url.scheme(), "ws" | "wss"),
+        EndpointFlavor::Eth => matches!(url.scheme(), "http" | "https"),
+    };
+    if !valid_scheme
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
         || value.chars().any(|c| c.is_whitespace() || c.is_control())
     {
-        bail!("endpoint must be a ws/wss URL with a host, without credentials, whitespace or fragments");
+        let expected = match flavor {
+            EndpointFlavor::Substrate => "ws/wss",
+            EndpointFlavor::Eth => "http/https",
+        };
+        bail!(
+            "endpoint must be a {expected} URL with a host, without credentials, whitespace or fragments"
+        );
     }
     Ok(url)
 }
@@ -111,6 +121,7 @@ fn same_entry(a: &Endpoint, b: &Endpoint) -> bool {
         && a.network == b.network
         && a.zone == b.zone
         && a.provider == b.provider
+        && a.flavor == b.flavor
         && a.tenders.iter().collect::<HashSet<_>>() == b.tenders.iter().collect::<HashSet<_>>()
 }
 
@@ -153,7 +164,7 @@ fn public_ip(ip: IpAddr) -> bool {
 }
 
 async fn probe(endpoint: &Endpoint) -> Result<()> {
-    let url = endpoint_url(&endpoint.url)?;
+    let url = endpoint_url(&endpoint.url, endpoint.flavor)?;
     let port = url.port_or_known_default().context("missing port")?;
     if !matches!(port, 80 | 443) {
         bail!("preflight allows only public ports 80 and 443");
@@ -172,41 +183,77 @@ async fn probe(endpoint: &Endpoint) -> Result<()> {
     }
     let mut last_error = anyhow!("no usable address");
     for address in addresses.into_iter().take(4) {
-        let result: Result<()> = async {
-            let stream = TcpStream::connect(address)
-                .await
-                .context("TCP connection failed")?;
-            let limits = WebSocketConfig {
-                max_message_size: Some(1024 * 1024),
-                max_frame_size: Some(1024 * 1024),
-                ..Default::default()
-            };
-            let (mut socket, _) =
-                client_async_tls_with_config(endpoint.url.as_str(), stream, Some(limits), None)
+        let result: Result<()> = match endpoint.flavor {
+            EndpointFlavor::Substrate => async {
+                let stream = TcpStream::connect(address)
                     .await
-                    .context("TLS/WebSocket handshake failed")?;
-            socket
-                .send(Message::Text(
-                    json!({"jsonrpc":"2.0","id":1,"method":"chain_getHeader","params":[]})
-                        .to_string(),
-                ))
-                .await
-                .context("RPC send failed")?;
-            while let Some(message) = socket.next().await {
-                let message = message.context("WebSocket read failed")?;
-                if message.is_text() {
-                    let value: Value = serde_json::from_str(message.to_text()?)?;
-                    if value.get("id") == Some(&json!(1)) {
-                        if !valid_header_response(&value) {
-                            bail!("chain_getHeader returned an error or invalid header");
+                    .context("TCP connection failed")?;
+                let limits = WebSocketConfig {
+                    max_message_size: Some(1024 * 1024),
+                    max_frame_size: Some(1024 * 1024),
+                    ..Default::default()
+                };
+                let (mut socket, _) =
+                    client_async_tls_with_config(endpoint.url.as_str(), stream, Some(limits), None)
+                        .await
+                        .context("TLS/WebSocket handshake failed")?;
+                socket
+                    .send(Message::Text(
+                        json!({"jsonrpc":"2.0","id":1,"method":"chain_getHeader","params":[]})
+                            .to_string(),
+                    ))
+                    .await
+                    .context("RPC send failed")?;
+                while let Some(message) = socket.next().await {
+                    let message = message.context("WebSocket read failed")?;
+                    if message.is_text() {
+                        let value: Value = serde_json::from_str(message.to_text()?)?;
+                        if value.get("id") == Some(&json!(1)) {
+                            if !valid_header_response(&value) {
+                                bail!("chain_getHeader returned an error or invalid header");
+                            }
+                            return Ok(());
                         }
-                        return Ok(());
                     }
                 }
+                bail!("connection closed before RPC response")
             }
-            bail!("connection closed before RPC response")
-        }
-        .await;
+            .await,
+            EndpointFlavor::Eth => async {
+                let client = reqwest::Client::builder()
+                    .resolve(host, address)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .user_agent("rpc-monitor/1")
+                    .build()
+                    .context("failed to build HTTP client")?;
+                let mut response = client
+                    .post(endpoint.url.as_str())
+                    .json(&json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "eth_getBlockByNumber",
+                        "params": ["latest", false]
+                    }))
+                    .send()
+                    .await
+                    .context("HTTP RPC request failed")?
+                    .error_for_status()
+                    .context("HTTP RPC returned error status")?;
+                let mut body = Vec::new();
+                while let Some(chunk) = response.chunk().await.context("HTTP body read failed")? {
+                    if body.len().saturating_add(chunk.len()) > 1024 * 1024 {
+                        bail!("HTTP RPC response exceeded 1 MiB limit");
+                    }
+                    body.extend_from_slice(&chunk);
+                }
+                let value: Value = serde_json::from_slice(&body)?;
+                if !valid_header_response(&value) {
+                    bail!("eth_getBlockByNumber returned an error or invalid block");
+                }
+                Ok(())
+            }
+            .await,
+        };
         match result {
             Ok(()) => return Ok(()),
             Err(e) => last_error = e,
@@ -308,6 +355,9 @@ mod tests {
         b.endpoints[0].provider = a.endpoints[0].provider.clone();
         b.endpoints[0].zone = "us-east".into();
         assert_eq!(changed(&a, Some(&b)).len(), 1);
+        b.endpoints[0].zone = a.endpoints[0].zone.clone();
+        b.endpoints[0].flavor = EndpointFlavor::Eth;
+        assert_eq!(changed(&a, Some(&b)).len(), 1);
     }
     #[test]
     fn rejects_private_and_special_addresses() {
@@ -346,9 +396,21 @@ mod tests {
             "wss://example.org/#x",
             "wss://example.org/a\nb",
         ] {
-            assert!(endpoint_url(url).is_err(), "{url}");
+            assert!(endpoint_url(url, EndpointFlavor::Substrate).is_err(), "{url}");
         }
-        assert!(endpoint_url("wss://example.org/public-ws").is_ok());
+        assert!(endpoint_url("wss://example.org/public-ws", EndpointFlavor::Substrate).is_ok());
+
+        for url in [
+            "wss://example.org",
+            "https://",
+            "https://user:pass@example.org",
+            "https://example.org/#x",
+            "https://example.org/a\nb",
+        ] {
+            assert!(endpoint_url(url, EndpointFlavor::Eth).is_err(), "{url}");
+        }
+        assert!(endpoint_url("https://eth.example.org", EndpointFlavor::Eth).is_ok());
+        assert!(endpoint_url("http://eth.example.org/rpc", EndpointFlavor::Eth).is_ok());
     }
     #[test]
     fn unknown_keys_are_errors() {

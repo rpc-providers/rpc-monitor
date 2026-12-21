@@ -545,3 +545,11 @@ tenders = ["6"]
 network = "kusama-assethub"
 zone = "ap-southeast"
 provider = "onfinality"
+
+# Optional Revive eth-rpc (Ethereum JSON-RPC over HTTP) example:
+# [[endpoints]]
+# url = "https://eth-asset-hub-polkadot.example.org"
+# flavor = "eth"
+# network = "polkadot-assethub-eth"
+# zone = "ap-southeast"
+# provider = "Example"

@@ -14,3 +14,7 @@ asset = "polkadot-parachain"
 [sources.encointer]
 repository = "encointer/encointer-parachain"
 asset = "encointer-collator"
+
+[sources.eth_rpc]
+repository = "paritytech/polkadot-sdk"
+asset = "eth-rpc"
