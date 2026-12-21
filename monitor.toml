@@ -317,34 +317,6 @@ zone = "eu-central"
 provider = "interweb"
 
 [[endpoints]]
-url = "wss://bridge-hub-polkadot.rotko.net"
-tenders = ["5"]
-network = "polkadot-bridgehub"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://collectives-polkadot.rotko.net"
-tenders = ["5"]
-network = "polkadot-collectives"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://coretime-polkadot.rotko.net"
-tenders = ["5"]
-network = "polkadot-coretime"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://people-polkadot.rotko.net"
-tenders = ["5"]
-network = "polkadot-people"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
 url = "wss://asset-hub-polkadot-rpc.rotko.net"
 tenders = ["5C"]
 network = "polkadot-assethub"
@@ -376,41 +348,6 @@ provider = "Rotko"
 url = "wss://westend.rotko.net"
 tenders = ["6"]
 network = "westend"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://asset-hub-kusama.rotko.net"
-tenders = ["5"]
-network = "kusama-assethub"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://bridge-hub-kusama.rotko.net"
-tenders = ["5"]
-network = "kusama-bridgehub"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://coretime-kusama.rotko.net"
-tenders = ["5"]
-network = "kusama-coretime"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://encointer-kusama.rotko.net"
-tenders = ["5"]
-network = "kusama-encointer"
-zone = "ap-southeast"
-provider = "Rotko"
-
-[[endpoints]]
-url = "wss://people-kusama.rotko.net"
-tenders = ["5"]
-network = "kusama-people"
 zone = "ap-southeast"
 provider = "Rotko"
 
