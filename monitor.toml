@@ -457,7 +457,7 @@ provider = "Turboflakes"
 
 [[endpoints]]
 url = "wss://rpc-asset-hub-polkadot.luckyfriday.io"
-tenders = ["5C"]
+tenders = ["5C","6"]
 network = "polkadot-assethub"
 zone = "us-east"
 provider = "GlobalStake"
@@ -466,6 +466,41 @@ provider = "GlobalStake"
 url = "wss://rpc-bulletin-02.luckyfriday.io"
 tenders = ["5C"]
 network = "polkadot-bulletin"
+zone = "us-east"
+provider = "GlobalStake"
+
+[[endpoints]]
+url = "wss://rpc-coretime-polkadot.luckyfriday.io"
+tenders = ["6"]
+network = "polkadot-coretime"
+zone = "us-east"
+provider = "GlobalStake"
+
+[[endpoints]]
+url = "wss://rpc-collectives-polkadot.luckyfriday.io"
+tenders = ["6"]
+network = "polkadot-collectives"
+zone = "us-east"
+provider = "GlobalStake"
+
+[[endpoints]]
+url = "wss://rpc-people-polkadot.luckyfriday.io"
+tenders = ["6"]
+network = "polkadot-people"
+zone = "us-east"
+provider = "GlobalStake"
+
+[[endpoints]]
+url = "wss://rpc-coretime-kusama.luckyfriday.io"
+tenders = ["6"]
+network = "kusama-coretime"
+zone = "us-east"
+provider = "GlobalStake"
+
+[[endpoints]]
+url = "wss://rpc-encointer-kusama.luckyfriday.io"
+tenders = ["6"]
+network = "kusama-encointer"
 zone = "us-east"
 provider = "GlobalStake"
 
