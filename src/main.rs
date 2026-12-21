@@ -180,6 +180,14 @@ impl Default for Timeouts {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum EndpointFlavor {
+    #[default]
+    Substrate,
+    Eth,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 struct Endpoint {
     url: String,
@@ -189,6 +197,8 @@ struct Endpoint {
     provider: Option<String>,
     #[serde(default)]
     tenders: Vec<String>,
+    #[serde(default)]
+    flavor: EndpointFlavor,
 }
 
 #[derive(Debug)]
@@ -375,8 +385,20 @@ fn validate_config(config: &Config, require_zone: bool) -> Result<()> {
         bail!("concurrency must be greater than zero");
     }
     for endpoint in &config.endpoints {
-        if !endpoint.url.starts_with("ws://") && !endpoint.url.starts_with("wss://") {
-            bail!("endpoint {} must start with ws:// or wss://", endpoint.url);
+        match endpoint.flavor {
+            EndpointFlavor::Substrate => {
+                if !endpoint.url.starts_with("ws://") && !endpoint.url.starts_with("wss://") {
+                    bail!("endpoint {} must start with ws:// or wss://", endpoint.url);
+                }
+            }
+            EndpointFlavor::Eth => {
+                if !endpoint.url.starts_with("http://") && !endpoint.url.starts_with("https://") {
+                    bail!(
+                        "eth endpoint {} must start with http:// or https://",
+                        endpoint.url
+                    );
+                }
+            }
         }
         if endpoint.network.trim().is_empty() || endpoint.zone.trim().is_empty() {
             bail!("endpoint {} has an empty network or zone", endpoint.url);
@@ -436,11 +458,23 @@ async fn run_ip_checks(config: &Config, endpoints: Vec<Endpoint>) -> Result<()> 
 
         for address in addresses {
             let started = Instant::now();
-            match timeout(
-                deadline,
-                check_endpoint_ip_websocket(&endpoint.url, &parts, address),
-            )
-            .await
+            let outcome = match endpoint.flavor {
+                EndpointFlavor::Substrate => {
+                    timeout(
+                        deadline,
+                        check_endpoint_ip_websocket(&endpoint.url, &parts, address),
+                    )
+                    .await
+                }
+                EndpointFlavor::Eth => {
+                    timeout(
+                        deadline,
+                        check_endpoint_ip_http(&endpoint.url, &parts, address),
+                    )
+                    .await
+                }
+            };
+            match outcome
             {
                 Ok(Ok(())) => {
                     let ip = address.ip().to_string();
@@ -530,6 +564,52 @@ async fn check_endpoint_ip_websocket(
         .close(None)
         .await
         .map_err(|err| IpCheckError::new(IpCheckStage::Websocket, err))?;
+    Ok(())
+}
+
+async fn check_endpoint_ip_http(
+    url: &str,
+    parts: &EndpointUrlParts,
+    address: std::net::SocketAddr,
+) -> IpCheckResult {
+    let client = reqwest::Client::builder()
+        .resolve(&parts.host, address)
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("rpc-monitor/1")
+        .build()
+        .map_err(|err| IpCheckError::new(IpCheckStage::Connect, err))?;
+    let response = client
+        .post(url)
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []}))
+        .send()
+        .await
+        .map_err(|err| {
+            let stage = if err.is_connect() {
+                IpCheckStage::Connect
+            } else {
+                IpCheckStage::Websocket
+            };
+            IpCheckError::new(stage, err)
+        })?;
+    if !response.status().is_success() {
+        return Err(IpCheckError::new(
+            IpCheckStage::Websocket,
+            anyhow!("HTTP status {}", response.status()),
+        ));
+    }
+    let value: Value = response
+        .json()
+        .await
+        .map_err(|err| IpCheckError::new(IpCheckStage::Websocket, err))?;
+    if value.get("id") != Some(&json!(1))
+        || value.get("error").is_some()
+        || !value.get("result").is_some_and(is_hex_quantity)
+    {
+        return Err(IpCheckError::new(
+            IpCheckStage::Websocket,
+            anyhow!("invalid eth_chainId response: {value}"),
+        ));
+    }
     Ok(())
 }
 
@@ -630,8 +710,12 @@ fn endpoint_url_parts(url: &str) -> Result<EndpointUrlParts> {
         ("wss", rest, 443)
     } else if let Some(rest) = url.strip_prefix("ws://") {
         ("ws", rest, 80)
+    } else if let Some(rest) = url.strip_prefix("https://") {
+        ("https", rest, 443)
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        ("http", rest, 80)
     } else {
-        bail!("endpoint {url} must start with ws:// or wss://");
+        bail!("endpoint {url} must start with ws://, wss://, http:// or https://");
     };
     let authority = rest.split('/').next().unwrap_or(rest);
 
@@ -858,7 +942,8 @@ fn report_endpoint_url(url: &str) -> String {
 }
 
 fn is_default_endpoint_port(parts: &EndpointUrlParts) -> bool {
-    (parts.scheme == "wss" && parts.port == 443) || (parts.scheme == "ws" && parts.port == 80)
+    (matches!(parts.scheme.as_str(), "wss" | "https") && parts.port == 443)
+        || (matches!(parts.scheme.as_str(), "ws" | "http") && parts.port == 80)
 }
 
 struct ReportPeriod {
@@ -1186,6 +1271,17 @@ fn format_optional_f64(value: Option<f64>, precision: usize) -> String {
 }
 
 fn normalize_version(version: &str) -> String {
+    if let Some(rest) = version.strip_prefix("eth-rpc/") {
+        let segment = rest.split('/').next().unwrap_or_default();
+        if let Some(commit) = segment.strip_prefix("HEAD-") {
+            if commit.len() >= 7 && commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return format!("HEAD-{commit}");
+            }
+            return "Invalid".to_owned();
+        }
+        let segment = segment.strip_prefix('v').unwrap_or(segment);
+        return normalize_version(segment);
+    }
     if let Some((plain, suffix)) = version.split_once('-') {
         let numeric = plain
             .split('.')
@@ -1223,6 +1319,10 @@ async fn run_checks(config: &Config, endpoints: Vec<Endpoint>) -> Vec<EndpointRe
 }
 
 async fn check_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResult {
+    if endpoint.flavor == EndpointFlavor::Eth {
+        return check_eth_endpoint(endpoint, timeouts).await;
+    }
+
     let mut errors = Vec::new();
 
     let connect_secs =
@@ -1328,6 +1428,266 @@ async fn check_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResul
         version,
         errors,
     }
+}
+
+async fn check_eth_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResult {
+    let mut errors = Vec::new();
+    let client = match build_http_client() {
+        Ok(client) => client,
+        Err(err) => {
+            errors.push(CheckError {
+                kind: "connect",
+                message: err.to_string(),
+            });
+            return EndpointResult {
+                endpoint,
+                archive_status: ArchiveStatus::Unknown,
+                get_block_secs: None,
+                block_height: None,
+                connect_secs: None,
+                version: None,
+                errors,
+            };
+        }
+    };
+
+    let connect_secs = match timed_http_rpc_call(
+        &client,
+        &endpoint.url,
+        "eth_chainId",
+        json!([]),
+        Duration::from_secs(timeouts.connect_secs),
+    )
+    .await
+    {
+        Ok((secs, value)) if is_hex_quantity(&value) => Some(secs),
+        Ok((_, value)) => {
+            errors.push(CheckError {
+                kind: "connect",
+                message: format!("unexpected eth_chainId response: {value}"),
+            });
+            None
+        }
+        Err(err) => {
+            errors.push(CheckError {
+                kind: "connect",
+                message: err.to_string(),
+            });
+            None
+        }
+    };
+
+    let archive_status = check_eth_archive(
+        &client,
+        &endpoint.url,
+        Duration::from_secs(timeouts.archive_secs),
+    )
+    .await;
+
+    let get_block_secs = match timed_http_rpc_call(
+        &client,
+        &endpoint.url,
+        "eth_getBlockByNumber",
+        json!(["latest", false]),
+        Duration::from_secs(timeouts.get_block_secs),
+    )
+    .await
+    {
+        Ok((secs, value)) if latest_block_height(&value).is_some() => Some(secs),
+        Ok((_, value)) => {
+            errors.push(CheckError {
+                kind: "getblock",
+                message: format!("unexpected latest eth block response: {value}"),
+            });
+            None
+        }
+        Err(err) => {
+            errors.push(CheckError {
+                kind: "getblock",
+                message: err.to_string(),
+            });
+            None
+        }
+    };
+
+    let block_height = match timed_http_rpc_call(
+        &client,
+        &endpoint.url,
+        "eth_blockNumber",
+        json!([]),
+        Duration::from_secs(timeouts.block_height_secs),
+    )
+    .await
+    {
+        Ok((_, value)) => match value.as_str().and_then(parse_hex_u64) {
+            Some(height) => Some(height),
+            None => {
+                errors.push(CheckError {
+                    kind: "height",
+                    message: format!("unexpected eth_blockNumber response: {value}"),
+                });
+                None
+            }
+        },
+        Err(err) => {
+            errors.push(CheckError {
+                kind: "height",
+                message: err.to_string(),
+            });
+            None
+        }
+    };
+
+    let version = match timed_http_rpc_call(
+        &client,
+        &endpoint.url,
+        "web3_clientVersion",
+        json!([]),
+        Duration::from_secs(timeouts.version_secs),
+    )
+    .await
+    {
+        Ok((_, value)) => match value.as_str() {
+            Some(version) if !version.trim().is_empty() => Some(version.to_owned()),
+            _ => {
+                errors.push(CheckError {
+                    kind: "version",
+                    message: format!("unexpected web3_clientVersion response: {value}"),
+                });
+                None
+            }
+        },
+        Err(err) => {
+            errors.push(CheckError {
+                kind: "version",
+                message: err.to_string(),
+            });
+            None
+        }
+    };
+
+    EndpointResult {
+        endpoint,
+        archive_status,
+        get_block_secs,
+        block_height,
+        connect_secs,
+        version,
+        errors,
+    }
+}
+
+fn build_http_client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("rpc-monitor/1")
+        .build()
+        .context("failed to build HTTP client")
+}
+
+async fn check_eth_archive(
+    client: &reqwest::Client,
+    url: &str,
+    deadline: Duration,
+) -> ArchiveStatus {
+    let result = timeout(deadline, probe_eth_archive(client, url)).await;
+    match result {
+        Ok(Ok(status)) => status,
+        Ok(Err(err)) => {
+            info!(wss = url, reason = %err, "eth archive classification unknown");
+            ArchiveStatus::Unknown
+        }
+        Err(_) => {
+            info!(wss = url, "eth archive classification unknown: timeout");
+            ArchiveStatus::Unknown
+        }
+    }
+}
+
+async fn probe_eth_archive(client: &reqwest::Client, url: &str) -> Result<ArchiveStatus> {
+    let block = http_rpc_call(
+        client,
+        url,
+        "eth_getBlockByNumber",
+        json!(["earliest", false]),
+    )
+    .await?;
+    let valid_block = block.pointer("/hash").and_then(Value::as_str).is_some_and(is_hash)
+        && latest_block_height(&block).is_some();
+    if !valid_block {
+        return Ok(ArchiveStatus::Unknown);
+    }
+
+    match http_rpc_call(
+        client,
+        url,
+        "eth_getBalance",
+        json!(["0x0000000000000000000000000000000000000000", "earliest"]),
+    )
+    .await
+    {
+        Ok(value) if is_hex_quantity(&value) => Ok(ArchiveStatus::Archive),
+        Ok(value) => bail!("historical eth_getBalance missing or invalid: {value}"),
+        Err(err) if is_pruned_state_error(&err) => Ok(ArchiveStatus::Pruned),
+        Err(err) => Err(err),
+    }
+}
+
+fn is_hex_quantity(value: &Value) -> bool {
+    value
+        .as_str()
+        .and_then(|s| s.strip_prefix("0x"))
+        .is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+async fn timed_http_rpc_call(
+    client: &reqwest::Client,
+    url: &str,
+    method: &str,
+    params: Value,
+    deadline: Duration,
+) -> Result<(f64, Value)> {
+    let started = Instant::now();
+    let response = timeout(deadline, http_rpc_call(client, url, method, params))
+        .await
+        .with_context(|| format!("{method} timeout after {}s", deadline.as_secs()))??;
+    Ok((started.elapsed().as_secs_f64(), response))
+}
+
+async fn http_rpc_call(
+    client: &reqwest::Client,
+    url: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": method,
+        "params": params,
+    });
+    let response = client
+        .post(url)
+        .json(&request)
+        .send()
+        .await
+        .with_context(|| format!("HTTP request failed for {method} at {url}"))?
+        .error_for_status()
+        .with_context(|| format!("HTTP error status for {method} at {url}"))?;
+    let value: Value = response
+        .json()
+        .await
+        .with_context(|| format!("invalid JSON-RPC response for {method}"))?;
+    if value.get("id") != Some(&json!(1)) {
+        bail!("{method} response id did not match request");
+    }
+    if let Some(error) = value.get("error") {
+        return Err(RpcResponseError(error.clone()).into());
+    }
+    value
+        .get("result")
+        .cloned()
+        .ok_or_else(|| anyhow!("{method} response did not include result"))
 }
 
 async fn check_archive(url: &str, deadline: Duration) -> ArchiveStatus {
@@ -1773,6 +2133,7 @@ d"#
                     zone: "us-east".to_owned(),
                     provider: None,
                     tenders: Vec::new(),
+                    flavor: EndpointFlavor::Substrate,
                 },
                 Endpoint {
                     url: "wss://b.example".to_owned(),
@@ -1780,6 +2141,7 @@ d"#
                     zone: "eu-central".to_owned(),
                     provider: None,
                     tenders: Vec::new(),
+                    flavor: EndpointFlavor::Substrate,
                 },
                 Endpoint {
                     url: "wss://a.example".to_owned(),
@@ -1787,6 +2149,7 @@ d"#
                     zone: "eu-central".to_owned(),
                     provider: None,
                     tenders: Vec::new(),
+                    flavor: EndpointFlavor::Substrate,
                 },
             ],
         };
@@ -1950,6 +2313,7 @@ d"#
                     zone: "eu-central".to_owned(),
                     provider: None,
                     tenders: Vec::new(),
+                    flavor: EndpointFlavor::Substrate,
                 },
                 archive_status: ArchiveStatus::Unknown,
                 get_block_secs: None,
@@ -1965,6 +2329,7 @@ d"#
                     zone: "eu-central".to_owned(),
                     provider: None,
                     tenders: Vec::new(),
+                    flavor: EndpointFlavor::Substrate,
                 },
                 archive_status: ArchiveStatus::Unknown,
                 get_block_secs: None,
@@ -1980,6 +2345,7 @@ d"#
                     zone: "eu-central".to_owned(),
                     provider: None,
                     tenders: Vec::new(),
+                    flavor: EndpointFlavor::Substrate,
                 },
                 archive_status: ArchiveStatus::Unknown,
                 get_block_secs: None,
@@ -2003,6 +2369,7 @@ d"#
             zone: "eu-central".to_owned(),
             provider: None,
             tenders: Vec::new(),
+            flavor: EndpointFlavor::Substrate,
         };
         let result = check_endpoint(
             endpoint,
@@ -2031,6 +2398,7 @@ d"#
                 zone: "us-east".to_owned(),
                 provider: None,
                 tenders: Vec::new(),
+                flavor: EndpointFlavor::Substrate,
             },
             archive_status: ArchiveStatus::Pruned,
             get_block_secs: None,
@@ -2154,6 +2522,45 @@ d"#
         assert_eq!(normalize_version("1.16.3-abcdef12"), "1.16.3");
         assert_eq!(normalize_version("1.16.3"), "Invalid");
         assert_eq!(normalize_version("parity-polkadot"), "Invalid");
+        assert_eq!(
+            normalize_version("eth-rpc/HEAD-a0a6e98/x86_64-unknown-linux-gnu/rustc1.93.0"),
+            "HEAD-a0a6e98"
+        );
+        assert_eq!(
+            normalize_version("eth-rpc/v1.27.0-a0a6e98/x86_64-unknown-linux-gnu/rustc1.93.0"),
+            "1.27.0"
+        );
+        assert_eq!(normalize_version("eth-rpc/HEAD-short/linux"), "Invalid");
+    }
+
+    #[test]
+    fn validates_hex_quantities() {
+        assert!(is_hex_quantity(&json!("0x0")));
+        assert!(is_hex_quantity(&json!("0x190f1b43")));
+        for bad in [json!(""), json!("0x"), json!("123"), json!("0xzz"), json!(1)] {
+            assert!(!is_hex_quantity(&bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn validates_endpoint_flavor_schemes() {
+        let ok_eth: Config = toml::from_str(
+            "output_path='out'\nlock_path='lock'\n[[endpoints]]\nurl='https://eth.example.org'\nnetwork='polkadot-assethub-eth'\nzone='ap-southeast'\nflavor='eth'\n",
+        )
+        .unwrap();
+        assert!(validate_config(&ok_eth, false).is_ok());
+
+        let bad_eth: Config = toml::from_str(
+            "output_path='out'\nlock_path='lock'\n[[endpoints]]\nurl='wss://eth.example.org'\nnetwork='polkadot-assethub-eth'\nzone='ap-southeast'\nflavor='eth'\n",
+        )
+        .unwrap();
+        assert!(validate_config(&bad_eth, false).is_err());
+
+        let bad_sub: Config = toml::from_str(
+            "output_path='out'\nlock_path='lock'\n[[endpoints]]\nurl='https://rpc.example.org'\nnetwork='polkadot'\nzone='ap-southeast'\n",
+        )
+        .unwrap();
+        assert!(validate_config(&bad_sub, false).is_err());
     }
 
     #[test]
@@ -2186,5 +2593,17 @@ d"#
         assert_eq!(endpoint.scheme, "wss");
         assert_eq!(endpoint.host, "2001:db8::1");
         assert_eq!(endpoint.port, 443);
+
+        let endpoint = endpoint_url_parts("https://eth.example.org/rpc").unwrap();
+        assert_eq!(endpoint.scheme, "https");
+        assert_eq!(endpoint.host, "eth.example.org");
+        assert_eq!(endpoint.port, 443);
+        assert!(is_default_endpoint_port(&endpoint));
+
+        let endpoint = endpoint_url_parts("http://eth.example.org:8545").unwrap();
+        assert_eq!(endpoint.scheme, "http");
+        assert_eq!(endpoint.host, "eth.example.org");
+        assert_eq!(endpoint.port, 8545);
+        assert!(!is_default_endpoint_port(&endpoint));
     }
 }

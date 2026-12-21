@@ -65,7 +65,8 @@ provider = "Example"
 tenders = ["5", "6"]
 ```
 
-- `url`: full WebSocket URL, including any required path.
+- `url`: full WebSocket URL (`ws://`/`wss://`), or HTTP URL (`http://`/`https://`) when `flavor = "eth"`.
+- `flavor`: optional endpoint protocol flavor — `"substrate"` (default, WebSocket) or `"eth"` (HTTP JSON-RPC for Revive `eth-rpc` proxies: `eth_chainId`, `eth_getBlockByNumber`, `eth_blockNumber`, `eth_getBalance` at `earliest` for archive status, and `web3_clientVersion`).
 - `network`: logical chain identifier used for metrics and block-drift grouping.
 - `zone`: assigned monitoring region; select it at runtime with `--zone`.
 - `provider`: must match the federated Prometheus `job` label for usage totals.

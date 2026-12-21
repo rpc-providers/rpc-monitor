@@ -41,11 +41,21 @@ struct Source {
 struct Monitor {
     endpoints: Vec<Endpoint>,
 }
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum EndpointFlavor {
+    #[default]
+    Substrate,
+    Eth,
+}
+
 #[derive(Deserialize)]
 struct Endpoint {
     url: String,
     network: String,
     zone: String,
+    #[serde(default)]
+    flavor: EndpointFlavor,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 struct Version(u64, u64, u64);
@@ -94,6 +104,8 @@ struct Asset {
 struct Release {
     version: String,
     published: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    commit: Option<String>,
 }
 #[derive(Default, Deserialize, Serialize)]
 struct Cache {
@@ -129,8 +141,12 @@ fn release_version(r: &GithubRelease) -> Option<Version> {
     let (_, tail) = body.split_once("available under [polkadot-v")?;
     Version::parse(tail.split(']').next()?)
 }
+#[cfg(test)]
 fn extract(releases: Vec<GithubRelease>, asset: &str) -> Result<Vec<Release>> {
-    let mut versions = BTreeMap::<Version, i64>::new();
+    extract_with_tags(releases, asset).map(|rows| rows.into_iter().map(|(r, _)| r).collect())
+}
+fn extract_with_tags(releases: Vec<GithubRelease>, asset: &str) -> Result<Vec<(Release, String)>> {
+    let mut versions = BTreeMap::<Version, (i64, String)>::new();
     for r in releases {
         if r.draft || r.prerelease || !r.assets.iter().any(|a| a.name == asset) {
             continue;
@@ -149,21 +165,56 @@ fn extract(releases: Vec<GithubRelease>, asset: &str) -> Result<Vec<Release>> {
         .timestamp();
         versions
             .entry(v)
-            .and_modify(|old| *old = (*old).min(date))
-            .or_insert(date);
+            .and_modify(|(old_date, old_tag)| {
+                if date < *old_date {
+                    *old_date = date;
+                    *old_tag = r.tag_name.clone();
+                }
+            })
+            .or_insert((date, r.tag_name));
     }
     if versions.is_empty() {
         bail!("No stable binary releases found");
     }
     Ok(versions
         .into_iter()
-        .map(|(v, published)| Release {
-            version: v.text(),
-            published,
+        .map(|(v, (published, tag))| {
+            (
+                Release {
+                    version: v.text(),
+                    published,
+                    commit: None,
+                },
+                tag,
+            )
         })
         .collect())
 }
-async fn upstream(client: &reqwest::Client, source: &Source) -> Result<Vec<Release>> {
+async fn resolve_tag_commit(
+    client: &reqwest::Client,
+    repository: &str,
+    tag: &str,
+) -> Result<String> {
+    let url = format!("https://api.github.com/repos/{repository}/commits/{tag}");
+    let sha = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/vnd.github.sha")
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
+    let sha = sha.trim().to_ascii_lowercase();
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Invalid commit SHA returned for {repository}@{tag}");
+    }
+    Ok(sha)
+}
+async fn upstream(
+    client: &reqwest::Client,
+    source: &Source,
+    cached: &[Release],
+) -> Result<Vec<Release>> {
     if source.repository.split('/').count() != 2
         || !source
             .repository
@@ -192,7 +243,24 @@ async fn upstream(client: &reqwest::Client, source: &Source) -> Result<Vec<Relea
             break;
         }
     }
-    extract(all, &source.asset)
+    let mut rows = extract_with_tags(all, &source.asset)?;
+    if source.asset == "eth-rpc" {
+        let cached_commits: BTreeMap<(&str, i64), &str> = cached
+            .iter()
+            .filter_map(|r| Some(((r.version.as_str(), r.published), r.commit.as_deref()?)))
+            .collect();
+        for (release, tag) in &mut rows {
+            if let Some(sha) = cached_commits.get(&(release.version.as_str(), release.published)) {
+                release.commit = Some((*sha).to_owned());
+                continue;
+            }
+            match resolve_tag_commit(client, &source.repository, tag).await {
+                Ok(sha) => release.commit = Some(sha),
+                Err(e) => eprintln!("Commit lookup failed for {}@{tag}: {e:#}", source.repository),
+            }
+        }
+    }
+    Ok(rows.into_iter().map(|(r, _)| r).collect())
 }
 fn targets(channel: &Channel, now: i64, grace: i64) -> (Option<Version>, Option<Version>) {
     let mut latest = None;
@@ -218,11 +286,44 @@ fn classify(installed: Option<Version>, latest: Option<Version>, required: Optio
         _ => -1,
     }
 }
-fn channel_for(network: &str) -> &'static str {
-    if network == "kusama-encointer" {
+fn channel_for(network: &str, flavor: EndpointFlavor) -> &'static str {
+    if flavor == EndpointFlavor::Eth {
+        "eth_rpc"
+    } else if network == "kusama-encointer" {
         "encointer"
     } else {
         "polkadot"
+    }
+}
+fn resolve_version(raw: &str, channel: &Channel) -> Option<Version> {
+    if let Some(v) = Version::parse(raw) {
+        return Some(v);
+    }
+    let rest = raw.strip_prefix("eth-rpc/")?;
+    let segment = rest.split('/').next()?;
+    if let Some(v) = Version::parse(segment) {
+        return Some(v);
+    }
+    // Official polkadot-sdk eth-rpc binaries report `eth-rpc/HEAD-<sha>/...`
+    // because they are built from a detached tag checkout.
+    let prefix = segment.rsplit('-').next()?.to_ascii_lowercase();
+    if prefix.len() < 7 || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut matches = channel
+        .releases
+        .iter()
+        .filter(|r| {
+            r.commit
+                .as_deref()
+                .is_some_and(|sha| sha.to_ascii_lowercase().starts_with(&prefix))
+        })
+        .filter_map(|r| Version::parse(&r.version));
+    let first = matches.next()?;
+    if matches.all(|v| v == first) {
+        Some(first)
+    } else {
+        None
     }
 }
 fn label(s: &str) -> String {
@@ -256,7 +357,7 @@ struct Sample {
 async fn installed(
     client: &reqwest::Client,
     url: &str,
-) -> Result<BTreeMap<Identity, BTreeSet<Version>>> {
+) -> Result<BTreeMap<Identity, BTreeSet<String>>> {
     let r: Response = client
         .get(format!("{}/api/v1/query", url.trim_end_matches('/')))
         .query(&[("query", "last_over_time(rpc_version[30m])")])
@@ -268,17 +369,13 @@ async fn installed(
     if r.status != "success" {
         bail!("Prometheus query failed");
     }
-    let mut result: BTreeMap<Identity, BTreeSet<Version>> = BTreeMap::new();
+    let mut result: BTreeMap<Identity, BTreeSet<String>> = BTreeMap::new();
     for s in r.data.result {
         let get = |key| s.metric.get(key).cloned().unwrap_or_default();
-        let versions = result
+        result
             .entry((get("wss"), get("network"), get("zone")))
-            .or_default();
-        if let Some(v) = Version::parse(&get("version")) {
-            versions.insert(v);
-        } else {
-            versions.insert(Version(0, 0, 0));
-        } // Unparseable sample must never become green.
+            .or_default()
+            .insert(get("version"));
     }
     Ok(result)
 }
@@ -289,12 +386,17 @@ async fn main() -> Result<()> {
     if s.grace_hours != 72 || s.refresh_hours <= 0 || s.stale_hours <= s.refresh_hours {
         bail!("Invalid refresh/staleness/grace settings");
     }
+    let monitor: Monitor = toml::from_str(&std::fs::read_to_string(&s.monitor_config)?)?;
     for name in ["polkadot", "encointer"] {
         if !s.sources.contains_key(name) {
             bail!("Missing source {name}");
         }
     }
-    let monitor: Monitor = toml::from_str(&std::fs::read_to_string(&s.monitor_config)?)?;
+    if monitor.endpoints.iter().any(|e| e.flavor == EndpointFlavor::Eth)
+        && !s.sources.contains_key("eth_rpc")
+    {
+        bail!("Missing source eth_rpc");
+    }
     let client = reqwest::Client::builder()
         .user_agent("rpc-monitor-version-check/1")
         .timeout(Duration::from_secs(20))
@@ -316,7 +418,7 @@ async fn main() -> Result<()> {
         }
         if args.refresh || now - c.last_attempt >= s.refresh_hours * 3600 {
             c.last_attempt = now;
-            match upstream(&client, source).await {
+            match upstream(&client, source, &c.releases).await {
                 Ok(releases) => {
                     c.releases = releases;
                     c.last_success = now;
@@ -350,7 +452,7 @@ async fn main() -> Result<()> {
         if !seen.insert(id.clone()) {
             bail!("Duplicate endpoint identity");
         }
-        let name = channel_for(&e.network);
+        let name = channel_for(&e.network, e.flavor);
         let c = &cache.channels[name];
         let fresh = c.last_success > 0
             && now >= c.last_success
@@ -359,6 +461,11 @@ async fn main() -> Result<()> {
         let v = samples
             .as_ref()
             .and_then(|s| s.get(&id))
+            .map(|raws| {
+                raws.iter()
+                    .map(|raw| resolve_version(raw, c).unwrap_or(Version(0, 0, 0)))
+                    .collect::<BTreeSet<_>>()
+            })
             .and_then(|v| {
                 if v.len() == 1 {
                     v.first().copied()
@@ -420,10 +527,12 @@ mod tests {
                 Release {
                     version: "1.25.1".into(),
                     published: 100,
+                    commit: None,
                 },
                 Release {
                     version: "1.26.0".into(),
                     published: 200,
+                    commit: None,
                 },
             ],
             ..Default::default()
@@ -437,11 +546,58 @@ mod tests {
     }
     #[test]
     fn channels_and_sdk_release_body() {
-        assert_eq!(channel_for("kusama-encointer"), "encointer");
-        assert_eq!(channel_for("polkadot-bulletin"), "polkadot");
+        assert_eq!(
+            channel_for("kusama-encointer", EndpointFlavor::Substrate),
+            "encointer"
+        );
+        assert_eq!(
+            channel_for("polkadot-bulletin", EndpointFlavor::Substrate),
+            "polkadot"
+        );
+        assert_eq!(
+            channel_for("polkadot-assethub-eth", EndpointFlavor::Eth),
+            "eth_rpc"
+        );
         let r:GithubRelease=serde_json::from_str(r#"{"tag_name":"polkadot-stable2609-1","body":"The node version for this release is **v1.25.1**.","published_at":"2026-11-02T10:23:38Z","draft":false,"prerelease":false,"assets":[{"name":"polkadot-parachain"}]}"#).unwrap();
         assert_eq!(release_version(&r), Version::parse("1.25.1"));
         assert_eq!(extract(vec![r], "polkadot-parachain").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn resolves_eth_rpc_versions_from_commit_sha_and_semver() {
+        let c = Channel {
+            releases: vec![Release {
+                version: "1.27.0".into(),
+                published: 100,
+                commit: Some("a0a6e984ba5698211e67ce7c4fd350f794737a83".into()),
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_version(
+                "eth-rpc/HEAD-a0a6e98/x86_64-unknown-linux-gnu/rustc1.93.0",
+                &c
+            ),
+            Version::parse("1.27.0")
+        );
+        assert_eq!(
+            resolve_version(
+                "eth-rpc/HEAD-deadbeef/x86_64-unknown-linux-gnu/rustc1.93.0",
+                &c
+            ),
+            None
+        );
+        assert_eq!(
+            resolve_version(
+                "eth-rpc/v1.27.0-a0a6e98/x86_64-unknown-linux-gnu/rustc1.93.0",
+                &c
+            ),
+            Version::parse("1.27.0")
+        );
+        let r: GithubRelease = serde_json::from_str(r#"{"tag_name":"polkadot-stable2612","body":"the node version for this release is **v1.27.0**.","published_at":"2026-12-21T09:00:17Z","draft":false,"prerelease":false,"assets":[{"name":"eth-rpc"}]}"#).unwrap();
+        let rows = extract(vec![r], "eth-rpc").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].version, "1.27.0");
     }
     #[test]
     fn older_sdk_publication_formats() {
@@ -497,14 +653,17 @@ mod tests {
                 Release {
                     version: "1.25.1".into(),
                     published: 100,
+                    commit: None,
                 },
                 Release {
                     version: "1.24.9".into(),
                     published: 200,
+                    commit: None,
                 },
                 Release {
                     version: "1.26.0".into(),
                     published: 400,
+                    commit: None,
                 },
             ],
             ..Default::default()

@@ -91,3 +91,22 @@ fn private_endpoint_is_advisory_failure_without_metric_writes() {
     assert!(!s.0.join("unused-metrics").exists());
     assert!(!s.0.join("unused-lock").exists());
 }
+
+#[test]
+fn eth_http_endpoint_validation_and_private_refusal() {
+    let s = Sandbox::new();
+    let eth_cfg = "output_path='unused-metrics'\nlock_path='unused-lock'\n[[tenders]]\nid='6'\nstart='2027-01-01'\nend='2027-07-01'\n[[endpoints]]\nurl='https://eth.example.org'\nnetwork='polkadot-assethub-eth'\nzone='ap-southeast'\nflavor='eth'\ntenders=['6']\n";
+    let ok = s.run(eth_cfg, &["validate-config"]);
+    assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+
+    let bad_scheme = eth_cfg.replace("https://", "wss://");
+    let bad = s.run(&bad_scheme, &["validate-config"]);
+    assert!(!bad.status.success(), "unexpectedly accepted {bad_scheme}");
+
+    let private = eth_cfg.replace("eth.example.org", "127.0.0.1");
+    let r = s.run(&private, &["check-connectivity"]);
+    assert!(!r.status.success());
+    assert!(String::from_utf8_lossy(&r.stdout).contains("non-public address"));
+    assert!(!s.0.join("unused-metrics").exists());
+    assert!(!s.0.join("unused-lock").exists());
+}

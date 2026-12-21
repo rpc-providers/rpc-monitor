@@ -3,6 +3,19 @@
 All notable changes to RPC Monitor are recorded here. Releases use
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Optional Revive (`eth-rpc`) HTTP JSON-RPC monitoring via `flavor = "eth"` on
+  `http://`/`https://` endpoints (default remains `"substrate"` WebSocket),
+  using existing `reqwest` HTTP/2 + HTTP/1.1 support with no new dependencies.
+- Preflight validation and public-IP-pinned connectivity checks for
+  `flavor = "eth"` endpoints.
+- `eth_rpc` source in `rpc-version-check` that caches `polkadot-sdk` release
+  tag commit SHAs and maps `eth-rpc/HEAD-<sha>/...` `web3_clientVersion`
+  strings to release versions for 72-hour compliance tracking.
+
 ## [1.3.0] - 2026-12-21
 
 ### Added
