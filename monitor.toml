@@ -503,3 +503,45 @@ tenders = ["6"]
 network = "kusama-encointer"
 zone = "us-east"
 provider = "GlobalStake"
+
+[[endpoints]]
+url = "wss://polkadot.api.onfinality.io/public-ws"
+tenders = ["6"]
+network = "polkadot"
+zone = "us-east"
+provider = "onfinality"
+
+[[endpoints]]
+url = "wss://people-polkadot.api.onfinality.io/public-ws"
+tenders = ["6"]
+network = "polkadot-people"
+zone = "us-east"
+provider = "onfinality"
+
+[[endpoints]]
+url = "wss://assethub-kusama.api.onfinality.io/public-ws"
+tenders = ["6"]
+network = "kusama-assethub"
+zone = "us-east"
+provider = "onfinality"
+
+[[endpoints]]
+url = "wss://bulletin-polkadot.api.onfinality.io/public-ws"
+tenders = ["6"]
+network = "polkadot-bulletin"
+zone = "us-east"
+provider = "onfinality"
+
+[[endpoints]]
+url = "wss://polkadot.api.onfinality.io/public-ws"
+tenders = ["6"]
+network = "polkadot"
+zone = "ap-southeast"
+provider = "onfinality"
+
+[[endpoints]]
+url = "wss://assethub-kusama.api.onfinality.io/public-ws"
+tenders = ["6"]
+network = "kusama-assethub"
+zone = "ap-southeast"
+provider = "onfinality"
