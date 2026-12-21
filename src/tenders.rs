@@ -495,6 +495,7 @@ tenders=["5","5c"]
         argv.extend_from_slice(extra);
         match Args::try_parse_from(argv).unwrap().command.unwrap() {
             Command::Report(a) => a,
+            _ => panic!("expected report command"),
         }
     }
     #[test]

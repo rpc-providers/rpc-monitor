@@ -1,0 +1,17 @@
+[Unit]
+Description=Central RPC node version compliance comparison
+Wants=network-online.target
+After=network-online.target prometheus.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/rpc-monitor
+ExecStart=/usr/local/bin/rpc-version-check --config /opt/rpc-monitor/version-check.toml
+StateDirectory=rpc-version-check
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/rpc-version-check
+TimeoutStartSec=180

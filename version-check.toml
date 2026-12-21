@@ -1,0 +1,16 @@
+# Central comparison only; does not modify or upgrade RPC nodes.
+monitor_config = "/opt/rpc-monitor/monitor.toml"
+prometheus_url = "http://127.0.0.1:9090"
+cache_path = "/var/lib/rpc-version-check/releases.json"
+output_path = "/var/lib/rpc-version-check/metrics.prom"
+grace_hours = 72
+refresh_hours = 24
+stale_hours = 48
+
+[sources.polkadot]
+repository = "paritytech/polkadot-sdk"
+asset = "polkadot-parachain"
+
+[sources.encointer]
+repository = "encointer/encointer-parachain"
+asset = "encointer-collator"

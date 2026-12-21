@@ -26,6 +26,7 @@ const ARCHIVE_BLOCK_NUMBER: u64 = 1000;
 // Request its storage hash, not the large runtime Wasm value.
 const RUNTIME_CODE_KEY: &str = "0x3a636f6465";
 
+mod preflight;
 mod tenders;
 use tenders::Tender;
 
@@ -65,6 +66,10 @@ struct Args {
 #[derive(Subcommand, Debug)]
 enum Command {
     Report(ReportCommand),
+    /// Validate configuration without DNS, RPC, locks or metric writes.
+    ValidateConfig,
+    /// Advisory public-endpoint DNS/WebSocket/RPC checks, not SLA measurements.
+    CheckConnectivity(preflight::ConnectivityArgs),
 }
 
 #[derive(ClapArgs, Debug)]
@@ -246,8 +251,22 @@ async fn main() -> Result<()> {
         config.output_path = output;
     }
 
-    if let Some(Command::Report(report_args)) = args.command {
-        run_report(&config, &report_args).await?;
+    if let Some(command) = args.command {
+        match command {
+            Command::Report(report_args) => run_report(&config, &report_args).await?,
+            Command::ValidateConfig => {
+                preflight::validate(&args.config, &config)?;
+                println!(
+                    "Configuration valid: {} endpoints, {} tenders",
+                    config.endpoints.len(),
+                    config.tenders.len()
+                );
+            }
+            Command::CheckConnectivity(options) => {
+                preflight::validate(&args.config, &config)?;
+                preflight::run(&config, &options).await?;
+            }
+        }
         return Ok(());
     }
 

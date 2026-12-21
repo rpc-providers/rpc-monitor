@@ -1,0 +1,11 @@
+[Unit]
+Description=Compare RPC node versions every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Unit=rpc-version-check.service
+
+[Install]
+WantedBy=timers.target

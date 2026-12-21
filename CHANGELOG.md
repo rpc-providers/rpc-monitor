@@ -3,6 +3,44 @@
 All notable changes to RPC Monitor are recorded here. Releases use
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-21
+
+### Added
+
+- GitHub Actions config validation and Rust tests, plus separate non-blocking
+  connectivity checks for new/changed endpoint entries. New `validate-config`
+  offline command and `check-connectivity --baseline` advisory command, bounded
+  retries, public-address restrictions and no monitoring metric/lock writes.
+- Optional central `rpc-version-check` binary, configuration and systemd timer.
+  Reads existing node-version measurements without altering regional checks
+  or SLA metrics. Publishes separate version status and table-style metrics.
+- Stable Polkadot SDK binary releases for all networks except Encointer,
+  which uses Encointer collator releases. Resolves SDK stable tags to actual
+  node versions, compares full numeric versions and applies a 72-hour upgrade
+  deadline without extending older deadlines when another release appears.
+- Daily release refresh, separate runtime JSON cache and five-minute status
+  comparisons. Stale sources and missing/ambiguous versions remain Unknown.
+  Localhost-only nginx metrics endpoint and freshness signals for dashboards.
+
+### Changed
+
+- Updated endpoint catalogue and tender assignments, including Tender 6
+  (January 1 through June 30, 2027), while retaining previous memberships.
+- Keep `rpc-monitor` as the default `cargo run` target now that the package
+  includes two binaries. Both binaries expose their package version.
+- Refresh and shorten the public README; remove references to untracked
+  dashboard-maintenance scripts and correct provider/report descriptions.
+
+### Compatibility
+
+- Existing regional checks, measurement labels, archive classification and
+  SLA calculations are unchanged. The version checker is optional and central;
+  it does not upgrade nodes or enforce release-priority-specific deadlines.
+- Offline CI validation rejects unknown/obsolete keys, including `[zero_hashes]`.
+  The legacy timeout alias `block_zero_secs` remains supported.
+- GitHub branch protection must explicitly require **Config validation and
+  tests** to block merges; connectivity remains advisory.
+
 ## [1.2.0] - 2026-11-01
 
 ### Added
