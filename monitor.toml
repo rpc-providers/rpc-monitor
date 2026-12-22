@@ -303,20 +303,6 @@ zone = "eu-central"
 provider = "LinkPool"
 
 [[endpoints]]
-url = "wss://rpc.interweb-it.com/polkadot"
-tenders = ["5"]
-network = "polkadot"
-zone = "eu-central"
-provider = "interweb"
-
-[[endpoints]]
-url = "wss://rpc.interweb-it.com/bulletin-polkadot"
-tenders = ["5C"]
-network = "polkadot-bulletin"
-zone = "eu-central"
-provider = "interweb"
-
-[[endpoints]]
 url = "wss://bridge-hub-polkadot.rotko.net"
 tenders = ["5"]
 network = "polkadot-bridgehub"
