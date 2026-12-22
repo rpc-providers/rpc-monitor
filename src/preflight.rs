@@ -1,4 +1,4 @@
-//! Offline CI validation and a bounded, advisory public-network preflight.
+//! Offline CI validation and a bounded public-network preflight.
 use super::*;
 use std::net::IpAddr;
 use tokio_tungstenite::{client_async_tls_with_config, tungstenite::protocol::WebSocketConfig};
@@ -229,7 +229,7 @@ pub(super) async fn run(config: &Config, options: &ConnectivityArgs) -> Result<(
     }
     let endpoints = changed(config, baseline.as_ref());
     println!(
-        "Advisory only: {} new/changed endpoint entries; runner location is not an SLA region.",
+        "{} new/changed endpoint entries; runner location is not an SLA region.",
         endpoints.len()
     );
     let budget = Instant::now();
@@ -237,7 +237,7 @@ pub(super) async fn run(config: &Config, options: &ConnectivityArgs) -> Result<(
     for (index, endpoint) in endpoints.iter().enumerate() {
         if budget.elapsed() >= Duration::from_secs(600) {
             bail!(
-                "advisory 10-minute budget exhausted; {} entries not checked",
+                "10-minute budget exhausted; {} entries not checked",
                 endpoints.len() - index
             );
         }
@@ -264,7 +264,7 @@ pub(super) async fn run(config: &Config, options: &ConnectivityArgs) -> Result<(
                 // Debug formatting escapes newlines; do not emit user-supplied
                 // strings as GitHub workflow commands or raw Markdown.
                 println!(
-                    "WARN {:?} {:?} {:?}: {:?}",
+                    "FAIL {:?} {:?} {:?}: {:?}",
                     endpoint.url,
                     endpoint.network,
                     endpoint.zone,
@@ -274,7 +274,7 @@ pub(super) async fn run(config: &Config, options: &ConnectivityArgs) -> Result<(
         }
     }
     if failed > 0 {
-        bail!("{failed} endpoint preflight check(s) failed (advisory)");
+        bail!("{failed} endpoint preflight check(s) failed");
     }
     Ok(())
 }
