@@ -359,6 +359,27 @@ zone = "ap-southeast"
 provider = "Rotko"
 
 [[endpoints]]
+url = "wss://asset-hub-polkadot.rotko.net"
+tenders = ["6"]
+network = "polkadot-assethub"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://bulletin-polkadot.rotko.net"
+tenders = ["6"]
+network = "polkadot-bulletin"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://westend.rotko.net"
+tenders = ["6"]
+network = "westend"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
 url = "wss://asset-hub-kusama.rotko.net"
 tenders = ["5"]
 network = "kusama-assethub"
