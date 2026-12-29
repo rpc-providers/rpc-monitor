@@ -80,7 +80,7 @@ fn unchanged_entries_do_not_trigger_network_checks() {
 }
 
 #[test]
-fn private_endpoint_is_advisory_failure_without_metric_writes() {
+fn private_endpoint_fails_without_metric_writes() {
     let s = Sandbox::new();
     let r = s.run(
         &CONFIG.replace("rpc.example.org", "127.0.0.1"),

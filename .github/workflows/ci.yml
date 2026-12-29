@@ -2,6 +2,7 @@ name: RPC Monitor CI
 
 on:
   push:
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -31,11 +32,10 @@ jobs:
         run: cargo run --locked --bin rpc-monitor -- --config monitor.toml validate-config
 
   connectivity:
-    name: Advisory connectivity
+    name: ${{ github.event_name == 'pull_request' && 'Endpoint connectivity' || 'Connectivity diagnostic' }}
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    continue-on-error: true
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -49,7 +49,6 @@ jobs:
         run: cargo build --locked --bin rpc-monitor
       - name: Check new or changed endpoints
         id: preflight
-        continue-on-error: true
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
@@ -74,9 +73,9 @@ jobs:
         env:
           OUTCOME: ${{ steps.preflight.outcome }}
         run: |
-          echo '### Advisory connectivity' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Endpoint connectivity' >> "$GITHUB_STEP_SUMMARY"
           echo "Result: ${OUTCOME:-not run}. See the preflight log for per-endpoint results." >> "$GITHUB_STEP_SUMMARY"
           echo 'GitHub runner location is not the assigned monitoring region; these are not SLA measurements. No deployment or metrics writes are performed.' >> "$GITHUB_STEP_SUMMARY"
           if [[ "$OUTCOME" != "success" ]]; then
-            echo '::warning::Advisory connectivity did not fully pass. Review the logs; this job does not block the validation/test result.'
+            echo '::error::Connectivity failed. Check the log, then use Re-run failed jobs once the endpoints are reachable.'
           fi

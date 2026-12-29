@@ -68,7 +68,7 @@ enum Command {
     Report(ReportCommand),
     /// Validate configuration without DNS, RPC, locks or metric writes.
     ValidateConfig,
-    /// Advisory public-endpoint DNS/WebSocket/RPC checks, not SLA measurements.
+    /// Public-endpoint DNS/WebSocket/RPC checks, not SLA measurements.
     CheckConnectivity(preflight::ConnectivityArgs),
 }
 
