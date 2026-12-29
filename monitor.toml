@@ -545,3 +545,10 @@ tenders = ["6"]
 network = "kusama-assethub"
 zone = "ap-southeast"
 provider = "onfinality"
+
+[[endpoints]]
+url = "wss://asset-hub-eu.rubynodes.io"
+tenders = ["6"]
+network = "polkadot-assethub"
+zone = "eu-central"
+provider = "rubynodes"
