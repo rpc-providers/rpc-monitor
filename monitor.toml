@@ -545,3 +545,17 @@ tenders = ["6"]
 network = "kusama-assethub"
 zone = "ap-southeast"
 provider = "onfinality"
+
+[[endpoints]]
+url = "wss://polkadot-rpc.willow.tech"
+tenders = ["6"]
+network = "polkadot"
+zone = "us-east"
+provider = "Willow"
+
+[[endpoints]]
+url = "wss://kusama-rpc.willow.tech"
+tenders = ["6"]
+network = "kusama"
+zone = "us-east"
+provider = "Willow"
