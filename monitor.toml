@@ -456,6 +456,13 @@ zone = "eu-central"
 provider = "NodeStake"
 
 [[endpoints]]
+url = "wss://rpc.archive.assethub-polkadot.nodestake.org"
+tenders = ["6"]
+network = "polkadot-assethub"
+zone = "eu-central"
+provider = "NodeStake"
+
+[[endpoints]]
 url = "wss://rpc.people-polkadot.nodestake.org"
 tenders = ["5C"]
 network = "polkadot-people"
