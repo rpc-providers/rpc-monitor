@@ -1231,7 +1231,7 @@ async fn check_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResul
             Err(err) => {
                 errors.push(CheckError {
                     kind: "connect",
-                    message: err.to_string(),
+                    message: check_failure_reason(&err),
                 });
                 None
             }
@@ -1259,7 +1259,7 @@ async fn check_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResul
         Err(err) => {
             errors.push(CheckError {
                 kind: "getblock",
-                message: err.to_string(),
+                message: check_failure_reason(&err),
             });
             None
         }
@@ -1286,7 +1286,7 @@ async fn check_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResul
         Err(err) => {
             errors.push(CheckError {
                 kind: "height",
-                message: err.to_string(),
+                message: check_failure_reason(&err),
             });
             None
         }
@@ -1313,7 +1313,7 @@ async fn check_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResul
         Err(err) => {
             errors.push(CheckError {
                 kind: "version",
-                message: err.to_string(),
+                message: check_failure_reason(&err),
             });
             None
         }
@@ -1330,12 +1330,18 @@ async fn check_endpoint(endpoint: Endpoint, timeouts: Timeouts) -> EndpointResul
     }
 }
 
+fn check_failure_reason(err: &anyhow::Error) -> String {
+    // Include the underlying transport error, using Display rather than
+    // Debug so a rejected handshake does not dump HTTP headers or body.
+    format!("{err:#}").replace(['\r', '\n'], " ")
+}
+
 async fn check_archive(url: &str, deadline: Duration) -> ArchiveStatus {
     let result = timeout(deadline, probe_archive(url)).await;
     match result {
         Ok(Ok(status)) => status,
         Ok(Err(err)) => {
-            info!(wss = url, reason = %err, "archive classification unknown");
+            info!(wss = url, reason = %check_failure_reason(&err), "archive classification unknown");
             ArchiveStatus::Unknown
         }
         Err(_) => {
@@ -1993,6 +1999,49 @@ d"#
         let heights = max_block_heights_by_network(&results);
         assert_eq!(heights.get("polkadot"), Some(&15));
         assert_eq!(heights.get("kusama"), Some(&7));
+    }
+
+    #[tokio::test]
+    async fn rejected_handshakes_log_status_without_headers_or_body() {
+        use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for _ in 0..5 {
+                let (stream, _) = listener.accept().await.unwrap();
+                let reject = |_: &Request, _: Response| {
+                    let mut response = ErrorResponse::new(Some("private-body".into()));
+                    *response.status_mut() = 502u16.try_into().unwrap();
+                    response
+                        .headers_mut()
+                        .insert("x-test", "private-header".parse().unwrap());
+                    Err(response)
+                };
+                assert!(tokio_tungstenite::accept_hdr_async(stream, reject)
+                    .await
+                    .is_err());
+            }
+        });
+        let endpoint = Endpoint {
+            url,
+            network: "polkadot-bulletin".into(),
+            zone: "eu-central".into(),
+            provider: None,
+            tenders: Vec::new(),
+        };
+        let result = check_endpoint(endpoint, Timeouts::default()).await;
+        assert_eq!(result.archive_status, ArchiveStatus::Unknown);
+        assert_eq!(result.errors.len(), 4);
+        for error in result.errors {
+            assert!(error.message.contains("websocket connect failed"));
+            assert!(
+                error.message.contains("502 Bad Gateway"),
+                "{}",
+                error.message
+            );
+            assert!(!error.message.contains("private-"));
+        }
+        server.await.unwrap();
     }
 
     #[tokio::test]
