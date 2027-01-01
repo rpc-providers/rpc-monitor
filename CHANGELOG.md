@@ -3,6 +3,13 @@
 All notable changes to RPC Monitor are recorded here. Releases use
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Monitor logs now include underlying WebSocket failure details, such as
+  rejected handshake HTTP status codes, in the existing `reason` field.
+
 ## [1.3.0] - 2026-12-21
 
 ### Added

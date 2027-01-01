@@ -217,11 +217,15 @@ regional measurements and SLA calculations are unchanged.
 
 GitHub Actions runs **Config validation and tests** on PRs and pushes. The
 offline validator checks TOML, unknown keys, URLs, positive timeouts, tender
-dates/references and duplicate endpoint identities. To enforce it, select this
-job as a required status check in branch protection after its first run.
+dates/references and duplicate endpoint identities.
 
-**Advisory connectivity** checks new/changed endpoint entries against the PR
-base or previous pushed commit. It tests DNS, TLS/WebSocket and
+**Endpoint connectivity** checks new/changed endpoint entries against the PR
+base. Both checks must pass before merging into `master`. If an endpoint was
+temporarily unavailable, open the PR's Actions run and select **Re-run jobs →
+Re-run failed jobs**. No new commit is needed. A manual workflow dispatch
+does not replace the PR check.
+
+The probe tests DNS, TLS/WebSocket and
 `chain_getHeader`, with a ten-second attempt timeout, one retry and an
 approximately ten-minute overall budget. It permits only public IPs on ports
 80/443, performs no metric writes, and needs no infrastructure credentials.
@@ -232,7 +236,7 @@ rpc-monitor --config monitor.toml check-connectivity --baseline previous-monitor
 
 Without a baseline, every entry is considered new. Removals and membership
 reordering do not trigger probes; changes to membership, provider, network or
-zone do. Failures are advisory: do not make this job a required check. Runner
+zone do. Runner
 geography is not the assigned monitoring region; results are not SLA timings,
 archive verification or proof of the correct chain. Fork PRs may require
 workflow approval.

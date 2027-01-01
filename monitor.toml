@@ -315,6 +315,32 @@ tenders = ["5C"]
 network = "polkadot-bulletin"
 zone = "eu-central"
 provider = "interweb"
+url = "wss://bridge-hub-polkadot.rotko.net"
+tenders = ["5"]
+network = "polkadot-bridgehub"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://collectives-polkadot.rotko.net"
+tenders = ["5"]
+network = "polkadot-collectives"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://coretime-polkadot.rotko.net"
+tenders = ["5"]
+network = "polkadot-coretime"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://people-polkadot.rotko.net"
+tenders = ["5"]
+network = "polkadot-people"
+zone = "ap-southeast"
+provider = "Rotko"
 
 [[endpoints]]
 url = "wss://asset-hub-polkadot-rpc.rotko.net"
@@ -377,6 +403,39 @@ provider = "gatotech"
 # network = "polkadot-assethub-eth"
 # zone = "eu-central"
 # provider = "Gatotech"
+url = "wss://asset-hub-kusama.rotko.net"
+tenders = ["5"]
+network = "kusama-assethub"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://bridge-hub-kusama.rotko.net"
+tenders = ["5"]
+network = "kusama-bridgehub"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://coretime-kusama.rotko.net"
+tenders = ["5"]
+network = "kusama-coretime"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://encointer-kusama.rotko.net"
+tenders = ["5"]
+network = "kusama-encointer"
+zone = "ap-southeast"
+provider = "Rotko"
+
+[[endpoints]]
+url = "wss://people-kusama.rotko.net"
+tenders = ["5"]
+network = "kusama-people"
+zone = "ap-southeast"
+provider = "Rotko"
 
 [[endpoints]]
 url = "wss://asset-hub.selvagelabs.io"
@@ -388,6 +447,13 @@ provider = "Selvage Labs"
 [[endpoints]]
 url = "wss://rpc.assethub-polkadot.nodestake.org"
 tenders = ["5C"]
+network = "polkadot-assethub"
+zone = "eu-central"
+provider = "NodeStake"
+
+[[endpoints]]
+url = "wss://rpc.archive.assethub-polkadot.nodestake.org"
+tenders = ["6"]
 network = "polkadot-assethub"
 zone = "eu-central"
 provider = "NodeStake"
@@ -503,3 +569,24 @@ tenders = ["6"]
 network = "kusama-assethub"
 zone = "ap-southeast"
 provider = "onfinality"
+
+[[endpoints]]
+url = "wss://polkadot-rpc.willow.tech"
+tenders = ["6"]
+network = "polkadot"
+zone = "us-east"
+provider = "Willow"
+
+[[endpoints]]
+url = "wss://kusama-rpc.willow.tech"
+tenders = ["6"]
+network = "kusama"
+zone = "us-east"
+provider = "Willow"
+
+[[endpoints]]
+url = "wss://asset-hub-eu.rubynodes.io"
+tenders = ["6"]
+network = "polkadot-assethub"
+zone = "eu-central"
+provider = "rubynodes"
